@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>TodoList dApp</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        text-align: center;
+        margin-top: 40px;
+      }
+      .container {
+        display: inline-block;
+        border: 1px solid #ccc;
+        padding: 20px;
+        border-radius: 10px;
+        width: 350px;
+      }
+      input {
+        padding: 8px;
+        width: 80%;
+        margin-bottom: 10px;
+      }
+      button {
+        padding: 8px 15px;
+        margin: 5px;
+        cursor: pointer;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+      }
+      li {
+        margin: 8px 0;
+      }
+      .done {
+        text-decoration: line-through;
+        color: green;
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="container">
+      <h2>📝 TodoList dApp</h2>
+
+      <input type="text" id="taskName" placeholder="Enter new task" />
+      <br />
+      <button onclick="addTask()">Add Task</button>
+      <button onclick="loadTasks()">Load Tasks</button>
+
+      <ul id="taskList"></ul>
+    </div>
+
+    <script type="module">
+      import {
+        createWalletClient,
+        createPublicClient,
+        custom,
+        getContract,
+      } from "https://esm.sh/viem";
+      import { sepolia } from "https://esm.sh/viem/chains";
+
+      // Wallet client (for write)
+      const walletClient = createWalletClient({
+        chain: sepolia,
+        transport: custom(window.ethereum),
+      });
+
+      // Public client (for read)
+      const publicClient = createPublicClient({
+        chain: sepolia,
+        transport: custom(window.ethereum),
+      });
+
+      // 🔁 REPLACE WITH YOUR DEPLOYED ADDRESS
+      const TODO_CONTRACT_ADDRESS =
+        "0xe4f9d9883B1D00dbf4b7f178130609b73F27D8ff";
+
+      const TODO_ABI = [
+        {
+          inputs: [
+            {
+              internalType: "string",
+              name: "_name",
+              type: "string",
+            },
+          ],
+          name: "setTask",
+          outputs: [],
+          stateMutability: "nonpayable",
+          type: "function",
+        },
+        {
+          inputs: [
+            {
+              internalType: "uint256",
+              name: "_index",
+              type: "uint256",
+            },
+            {
+              internalType: "bool",
+              name: "_status",
+              type: "bool",
+            },
+          ],
+          name: "setTaskStatus",
+          outputs: [],
+          stateMutability: "nonpayable",
+          type: "function",
+        },
+        {
+          inputs: [],
+          name: "getTasks",
+          outputs: [
+            {
+              components: [
+                {
+                  internalType: "string",
+                  name: "name",
+                  type: "string",
+                },
+                {
+                  internalType: "bool",
+                  name: "status",
+                  type: "bool",
+                },
+              ],
+              internalType: "struct TodoList.Task[]",
+              name: "",
+              type: "tuple[]",
+            },
+          ],
+          stateMutability: "view",
+          type: "function",
+        },
+      ];
+
+      const todoContract = getContract({
+        address: TODO_CONTRACT_ADDRESS,
+        abi: TODO_ABI,
+        client: {
+          public: publicClient,
+          wallet: walletClient,
+        },
+      });
+
+      // ➕ Add Task
+      window.addTask = async function () {
+        const taskName = document.getElementById("taskName").value;
+        if (!taskName) return alert("Enter a task name");
+
+        try {
+          await walletClient.switchChain({ id: sepolia.id });
+          const [account] = await walletClient.requestAddresses();
+
+          await todoContract.write.setTask([taskName], {
+            account,
+          });
+
+          document.getElementById("taskName").value = "";
+          loadTasks();
+        } catch (err) {
+          console.error(err);
+          alert("Transaction failed");
+        }
+      };
+
+      // 📥 Load Tasks
+      window.loadTasks = async function () {
+        try {
+          const tasks = await todoContract.read.getTasks();
+          const list = document.getElementById("taskList");
+          list.innerHTML = "";
+
+          tasks.forEach((task, index) => {
+            const li = document.createElement("li");
+            li.className = task.status ? "done" : "";
+
+            li.innerHTML = `
+              ${task.name}
+              <button onclick="toggleStatus(${index}, ${!task.status})">
+                ${task.status ? "Undo" : "Done"}
+              </button>
+            `;
+            list.appendChild(li);
+          });
+        } catch (err) {
+          console.error(err);
+          alert("Failed to load tasks");
+        }
+      };
+
+      // 🔄 Toggle Task Status
+      window.toggleStatus = async function (index, status) {
+        try {
+          const [account] = await walletClient.requestAddresses();
+
+          await todoContract.write.setTaskStatus([index, status], {
+            account,
+          });
+
+          loadTasks();
+        } catch (err) {
+          console.error(err);
+          alert("Failed to update task");
+        }
+      };
+    </script>
+  </body>
+</html>
